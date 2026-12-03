@@ -20,10 +20,8 @@ from datetime import datetime, timedelta
 from io import BytesIO
 from scipy.stats import rankdata
 
-try:
-    import investpy
-except ImportError:
-    investpy = None
+import urllib.request
+from zoneinfo import ZoneInfo
 
 # ---------------------------------------------------------------------------
 # US economic event keywords
@@ -43,7 +41,7 @@ KEY_EVENTS = [
 # UK economic event keywords
 # ---------------------------------------------------------------------------
 UK_KEY_EVENTS = [
-    "Bank of England", "BoE", "Monetary Policy Committee", "MPC", "Base Rate",
+    "Bank of England", "BoE", "Monetary Policy Committee", "MPC", "Base Rate", "Bank Rate",
     "UK CPI", "UK GDP", "UK Retail Sales", "UK Unemployment",
     "Claimant Count", "Average Earnings", "Wage Growth",
     "UK Manufacturing PMI", "UK Services PMI", "UK Construction PMI", "UK PMI",
@@ -112,8 +110,8 @@ UK_STOCK_GROUPS = {
         "BARC.L",  # Barclays            – Financials
         "AAL.L",   # Anglo American      – Materials
         "VOD.L",   # Vodafone            – Communication Services
-        "BA..L",   # BAE Systems         – Industrials  (Yahoo Finance uses double dot)
-        "NG..L",   # National Grid       – Utilities    (Yahoo Finance uses double dot)
+        "BA.L",    # BAE Systems         – Industrials
+        "NG.L",    # National Grid       – Utilities
     ],
 }
 
@@ -224,8 +222,8 @@ UK_LARGE_CAP_COLORS = {
     "BARC.L": "#ff5722",  # Financials
     "AAL.L":  "#ff9800",  # Materials
     "VOD.L":  "#9c27b0",  # Communication Services
-    "BA..L":  "#333",     # Industrials
-    "NG..L":  "#009688",  # Utilities
+    "BA.L":   "#333",     # Industrials
+    "NG.L":   "#009688",  # Utilities
 }
 
 # ---------------------------------------------------------------------------
@@ -326,7 +324,7 @@ TICKER_NAMES = {
     "REL.L": "RELX", "DGE.L": "Diageo",
     "LLOY.L": "Lloyds Banking Group", "BARC.L": "Barclays",
     "AAL.L": "Anglo American", "VOD.L": "Vodafone",
-    "BA..L": "BAE Systems", "NG..L": "National Grid",
+    "BA.L": "BAE Systems", "NG.L": "National Grid",
 }
 
 
@@ -352,44 +350,55 @@ def get_leveraged_etfs(ticker):
 # Economic calendar  (US + UK combined)
 # ---------------------------------------------------------------------------
 
+# Forex Factory's public weekly calendar feeds (investpy's investing.com
+# scraper is blocked). Each event has title, country (currency code),
+# date (ISO 8601 with offset) and impact (High/Medium/Low/Holiday).
+FF_CALENDAR_URLS = [
+    "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+    "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
+]
+FF_COUNTRIES = {"USD": "US", "GBP": "UK"}
+
+
+def _fetch_ff_week(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (market-dashboard)"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
 def get_upcoming_key_events(days_ahead=7):
-    if investpy is None:
-        return []
-    today = datetime.today()
-    end_date = today + timedelta(days=days_ahead)
-    from_date = today.strftime('%d/%m/%Y')
-    to_date = end_date.strftime('%d/%m/%Y')
+    uk_tz = ZoneInfo("Europe/London")
+    now = datetime.now(uk_tz)
+    end_date = now + timedelta(days=days_ahead)
+    pattern = re.compile('|'.join(KEY_EVENTS + UK_KEY_EVENTS), re.IGNORECASE)
 
-    all_events = []
-    all_keywords = KEY_EVENTS + UK_KEY_EVENTS
-    pattern = '|'.join(all_keywords)
-
-    for country in ['united states', 'united kingdom']:
+    events, seen = [], set()
+    for url in FF_CALENDAR_URLS:
         try:
-            calendar = investpy.news.economic_calendar(
-                time_zone=None, time_filter='time_only', countries=[country],
-                importances=['high'], categories=None, from_date=from_date, to_date=to_date
-            )
-            if calendar.empty:
-                continue
-            filtered = calendar[
-                (calendar['event'].str.contains(pattern, case=False, na=False)) &
-                (calendar['importance'].str.lower() == 'high')
-            ]
-            if filtered.empty:
-                continue
-            rows = filtered[['date', 'time', 'event']].copy()
-            rows['country'] = 'UK' if country == 'united kingdom' else 'US'
-            all_events.append(rows)
+            week = _fetch_ff_week(url)
         except Exception as e:
-            print(f"Economic calendar error ({country}):", e)
+            print(f"Economic calendar error ({url}):", e)
+            continue
+        for item in week:
+            country = FF_COUNTRIES.get(item.get("country"))
+            title = item.get("title") or ""
+            if not country or (item.get("impact") or "").lower() != "high" or not pattern.search(title):
+                continue
+            try:
+                when = datetime.fromisoformat(item["date"]).astimezone(uk_tz)
+            except (KeyError, ValueError):
+                continue
+            if not (now <= when <= end_date):
+                continue
+            key = (when, title, country)
+            if key in seen:
+                continue
+            seen.add(key)
+            events.append((when, {"date": when.strftime('%d/%m/%Y'), "time": when.strftime('%H:%M'),
+                                  "event": title, "country": country}))
 
-    if not all_events:
-        return []
-
-    combined = pd.concat(all_events, ignore_index=True)
-    combined = combined.sort_values(['date', 'time'])
-    return combined[['date', 'time', 'event', 'country']].to_dict('records')
+    events.sort(key=lambda e: e[0])
+    return [e[1] for e in events]
 
 
 # ---------------------------------------------------------------------------
