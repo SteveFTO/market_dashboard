@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "date": "04/12/2026",
+    "time": "13:30",
+    "event": "Non-Farm Employment Change",
+    "country": "US"
+  },
+  {
+    "date": "04/12/2026",
+    "time": "13:30",
+    "event": "Unemployment Rate",
+    "country": "US"
+  }
+]

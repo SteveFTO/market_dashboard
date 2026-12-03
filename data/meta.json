@@ -95,8 +95,8 @@
     "BARC.L": "Financials",
     "AAL.L": "Materials",
     "VOD.L": "Communication Services",
-    "BA..L": "Industrials",
-    "NG..L": "Utilities"
+    "BA.L": "Industrials",
+    "NG.L": "Utilities"
   },
   "Industries_COLORS": {
     "SMH": "#3f51b5",
@@ -178,8 +178,8 @@
     "BARC.L": "#ff5722",
     "AAL.L": "#ff9800",
     "VOD.L": "#9c27b0",
-    "BA..L": "#333",
-    "NG..L": "#009688"
+    "BA.L": "#333",
+    "NG.L": "#009688"
   },
   "SECTOR_ORDER": [
     "Information Technology",
@@ -379,7 +379,7 @@
     "BARC.L": "Barclays",
     "AAL.L": "Anglo American",
     "VOD.L": "Vodafone",
-    "BA..L": "BAE Systems",
-    "NG..L": "National Grid"
+    "BA.L": "BAE Systems",
+    "NG.L": "National Grid"
   }
 }
